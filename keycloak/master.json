@@ -8,7 +8,8 @@
         "$(IMPORT_REALM)-realm": [
           "view-users",
           "view-clients",
-          "query-groups"
+          "query-groups",
+          "manage-users"
         ]
       },
       "credentials": [

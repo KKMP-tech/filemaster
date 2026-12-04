@@ -172,7 +172,8 @@
       "standardFlowEnabled": false,
       "frontchannelLogout": true,
       "attributes": {
-        "realm_client": "false"
+        "realm_client": "false",
+        "edms_legacy_access": "true"
       }
     },
     {
@@ -187,7 +188,8 @@
       "standardFlowEnabled": false,
       "frontchannelLogout": true,
       "attributes": {
-        "realm_client": "false"
+        "realm_client": "false",
+        "edms_legacy_access": "true"
       }
     },
     {
@@ -202,7 +204,8 @@
       "standardFlowEnabled": false,
       "frontchannelLogout": true,
       "attributes": {
-        "realm_client": "false"
+        "realm_client": "false",
+        "edms_legacy_access": "true"
       }
     },
     {
@@ -217,7 +220,8 @@
       "standardFlowEnabled": false,
       "frontchannelLogout": true,
       "attributes": {
-        "realm_client": "false"
+        "realm_client": "false",
+        "edms_legacy_access": "true"
       }
     }
   ],
