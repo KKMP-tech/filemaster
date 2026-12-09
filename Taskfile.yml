@@ -123,7 +123,7 @@ tasks:
     deps:
       - config-render
     cmds:
-      - docker compose up -d sso-server sso-front edms-server edms-front edms-notifications audit-log previewer-front previewer-server previewer-listener previewer-job-worker pdf-text-storage-server pdf-text-storage-worker pdf-text-storage-watcher searchp-server searchp-edms-listener search-panel chat-panel spicedb unoserver ofelia caddy
+      - docker compose up -d sso-server sso-front edms-server edms-front edms-notifications filemaster-mcp audit-log previewer-front previewer-server previewer-listener previewer-job-worker pdf-text-storage-server pdf-text-storage-worker pdf-text-storage-watcher searchp-server searchp-edms-listener search-panel chat-panel spicedb unoserver ofelia caddy
 
   searchp-full-index:
     desc: Run the full search index (waits unless DETACH=-d); aborts a previous run

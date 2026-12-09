@@ -104,8 +104,7 @@ services:
       discovery.type: single-node
       bootstrap.memory_lock: "true"
       xpack.security.enabled: "false"
-      # CVE-2026-114938 (Java4Shell): disable vulnerable Base64 intrinsic until the JDK is patched
-      ES_JAVA_OPTS: -Xms512m -Xmx512m -XX:-UseBASE64Intrinsics
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
     networks:
@@ -560,6 +559,13 @@ services:
         -----END PRIVATE KEY-----
       SPICEDB_TOKEN: ${SPICEDB_TOKEN}
       SPICEDB_ENDPOINT: spicedb:50051
+      AUTH_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
+      AUTH_JWKS_CACHE_TTL: 5m
+      SOURCE_API_ENABLED: "true"
+      SOURCE_API_EXPECTED_ISSUER: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}
+      SOURCE_API_EXPECTED_AUDIENCE: edms
+      SOURCE_API_DOWNLOAD_BASE_URL: https://${FILEMASTER_DOMAIN}/grpcweb
+      SOURCE_API_DOWNLOAD_LINK_TTL: 10m
       RECENTLY_EDITED_VIEW_LIMIT: "30"
       WOPI_PORT: "8090"
       ACCESS_ADMIN_GROUP_ID: ${ACCESS_ADMIN_GROUP_ID}
@@ -567,6 +573,29 @@ services:
       - "10081:10081"
     networks:
       - persist
+      - apps
+    restart: unless-stopped
+
+  filemaster-mcp:
+    image: ${DOCKER_IMAGE_REGISTRY}/filemaster-mcp:${FILEMASTER_MCP_IMAGE_TAG}
+    logging: *default-logging
+    environment:
+      MCP_LISTEN_ADDR: ":8080"
+      MCP_RESOURCE_URI: https://${FILEMASTER_DOMAIN}/mcp
+      MCP_ARCHIVE_ID: filemaster
+      FM_SOURCE_ADDR: edms-server:10080
+      FM_WEB_ORIGIN: https://${FILEMASTER_DOMAIN}
+      SEMANTIC_SEARCH_ENABLED: "false"
+      SENSUS_ADDR: sensus:9000
+      SEMANTIC_MCP_TIMEOUT_MS: "31000"
+      MCP_ISSUER: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}
+      MCP_JWKS_URL: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
+      MCP_TOKEN_ENDPOINT: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
+      MCP_CLIENT_ID: filemaster-mcp
+      MCP_CLIENT_SECRET: filemaster-mcp
+      MCP_AGENT_CLIENTS: fm-mcp-cli
+      MCP_FM_AUDIENCE: edms
+    networks:
       - apps
     restart: unless-stopped
 
@@ -1244,7 +1273,9 @@ services:
       - ./caddy/overrides:/etc/caddy/overrides:ro
       - ./caddy/cert:/tls:ro
     networks:
-      - apps
+      apps:
+        aliases:
+          - ${FILEMASTER_DOMAIN}
     restart: unless-stopped
 
 networks:

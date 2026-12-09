@@ -60,6 +60,31 @@ https://{$FILEMASTER_DOMAIN} {
     reverse_proxy keycloak:8080
   }
 
+  # Keycloak is published under /keycloak. RFC 8414 inserts the well-known
+  # segment in front of that prefix, and with backchannel URLs dynamic the
+  # token and JWKS URLs omit it. Both otherwise fall through to the SPA.
+  handle_path /.well-known/oauth-authorization-server/keycloak/* {
+    rewrite * {http.request.uri.path}/.well-known/openid-configuration
+    reverse_proxy keycloak:8080
+  }
+
+  handle_path /.well-known/openid-configuration/keycloak/* {
+    rewrite * {http.request.uri.path}/.well-known/openid-configuration
+    reverse_proxy keycloak:8080
+  }
+
+  handle /.well-known/oauth-authorization-server {
+    respond 404
+  }
+
+  handle /.well-known/openid-configuration {
+    respond 404
+  }
+
+  handle /realms/* {
+    reverse_proxy keycloak:8080
+  }
+
   handle_path /redirect/* {
     reverse_proxy sso-server:8080
   }
@@ -118,6 +143,18 @@ https://{$FILEMASTER_DOMAIN} {
     reverse_proxy h2c://searchp-server:8085 {
       header_up Host {upstream_hostport}
     }
+  }
+
+  handle /.well-known/oauth-protected-resource {
+    reverse_proxy filemaster-mcp:8080
+  }
+
+  handle /.well-known/oauth-protected-resource/mcp {
+    reverse_proxy filemaster-mcp:8080
+  }
+
+  handle /mcp {
+    reverse_proxy filemaster-mcp:8080
   }
 
   reverse_proxy edms-front:8080

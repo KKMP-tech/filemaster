@@ -223,6 +223,76 @@
         "realm_client": "false",
         "edms_legacy_access": "true"
       }
+    },
+    {
+      "clientId": "filemaster-mcp",
+      "name": "FileMaster MCP",
+      "description": "Сервер MCP, меняет токен пользователя на аудиторию edms",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "filemaster-mcp",
+      "serviceAccountsEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "realm_client": "false",
+        "standard.token.exchange.enabled": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "edms audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "edms",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fm-mcp-cli",
+      "name": "FileMaster MCP CLI",
+      "description": "Публичный клиент агентов Filemaster",
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "serviceAccountsEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        "http://127.0.0.1/callback",
+        "http://localhost/callback"
+      ],
+      "attributes": {
+        "realm_client": "false",
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "filemaster-mcp audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "filemaster-mcp",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "basic"
+      ],
+      "optionalClientScopes": [
+        "offline_access"
+      ]
     }
   ],
   "components": {
@@ -351,6 +421,18 @@
               }
             }
           ]
+        }
+      }
+    ],
+    "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy": [
+      {
+        "name": "Trusted Hosts",
+        "providerId": "trusted-hosts",
+        "subType": "anonymous",
+        "config": {
+          "trusted-hosts": ["localhost", "127.0.0.1", "::1"],
+          "host-sending-registration-request-must-match": ["false"],
+          "client-uris-must-match": ["true"]
         }
       }
     ]
@@ -1117,5 +1199,61 @@
         "defaultProvider": "$(IMPORT_SAML_IDP_DEFAULT_PROVIDER)"
       }
     }
-  ]
+  ],
+  "clientProfiles": {
+    "profiles": [
+      {
+        "name": "mcp-dcr",
+        "description": "PKCE and loopback redirects for dynamically registered MCP clients",
+        "executors": [
+          {
+            "executor": "pkce-enforcer",
+            "configuration": {
+              "auto-configure": "true"
+            }
+          },
+          {
+            "executor": "secure-redirect-uris-enforcer",
+            "configuration": {
+              "allow-ipv4-loopback-address": "true",
+              "allow-ipv6-loopback-address": "true",
+              "allow-private-use-uri-scheme": "true",
+              "allow-http-scheme": "true",
+              "allow-wildcard-context-path": "false",
+              "allow-permitted-domains": [
+                "localhost",
+                "127\\.0\\.0\\.1",
+                "::1"
+              ],
+              "oauth-2-1-compliant": "false",
+              "allow-open-redirect": "false"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "clientPolicies": {
+    "policies": [
+      {
+        "name": "mcp-dynamic-clients",
+        "description": "Constraints for clients created by anonymous dynamic registration",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-updater-context",
+            "configuration": {
+              "update-client-source": [
+                "ByAnonymous",
+                "ByRegistrationAccessToken"
+              ]
+            }
+          }
+        ],
+        "profiles": [
+          "mcp-dcr"
+        ]
+      }
+    ]
+  }
 }
