@@ -160,6 +160,17 @@ https://{$FILEMASTER_DOMAIN} {
   reverse_proxy edms-front:8080
 }
 
+# Filtered metrics for the installing organization's scraper.
+# VictoriaMetrics stays on the docker network; only /federate is published.
+:9100 {
+  @federate {
+    method GET
+    path /federate
+  }
+  reverse_proxy @federate victoriametrics:8428
+  respond 404
+}
+
 # Optional blocks (empty by default). Survives delivery updates
 # when ./caddy/overrides is excluded from rsync and mounted via compose.
 import /etc/caddy/overrides/*.caddy

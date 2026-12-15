@@ -160,6 +160,9 @@ services:
       PDF_TEXT_STORAGE_DB_NAME: ${PDF_TEXT_STORAGE_DB_NAME}
       PDF_TEXT_STORAGE_DB_USER: ${PDF_TEXT_STORAGE_DB_USER}
       PDF_TEXT_STORAGE_DB_PASSWORD: ${PDF_TEXT_STORAGE_DB_PASSWORD}
+      SCAN_SERVICE_DB_NAME: ${SCAN_SERVICE_DB_NAME}
+      SCAN_SERVICE_DB_USER: ${SCAN_SERVICE_DB_USER}
+      SCAN_SERVICE_DB_PASSWORD: ${SCAN_SERVICE_DB_PASSWORD}
       AUDIT_LOG_DB_NAME: ${AUDIT_LOG_DB_NAME}
       AUDIT_LOG_DB_USER: ${AUDIT_LOG_DB_USER}
       AUDIT_LOG_DB_PASSWORD: ${AUDIT_LOG_DB_PASSWORD}
@@ -210,6 +213,7 @@ services:
         bootstrap_consumer "$${NOTIFICATIONS_DB_USER}" "$${NOTIFICATIONS_DB_NAME}" "$${NOTIFICATIONS_DB_PASSWORD}"
         bootstrap_consumer "$${PREVIEWER_DB_USER}" "$${PREVIEWER_DB_NAME}" "$${PREVIEWER_DB_PASSWORD}"
         bootstrap_consumer "$${PDF_TEXT_STORAGE_DB_USER}" "$${PDF_TEXT_STORAGE_DB_NAME}" "$${PDF_TEXT_STORAGE_DB_PASSWORD}"
+        bootstrap_consumer "$${SCAN_SERVICE_DB_USER}" "$${SCAN_SERVICE_DB_NAME}" "$${SCAN_SERVICE_DB_PASSWORD}"
         bootstrap_consumer "$${AUDIT_LOG_DB_USER}" "$${AUDIT_LOG_DB_NAME}" "$${AUDIT_LOG_DB_PASSWORD}"
         bootstrap_consumer "$${SPICEDB_DB_USER}" "$${SPICEDB_DB_NAME}" "$${SPICEDB_DB_PASSWORD}"
 
@@ -257,10 +261,21 @@ services:
         bootstrap_bucket() {
           bucket="$$1"
           mc mb --ignore-existing "local/$$bucket"
-          bucket_contents=$$(mc ls "local/$$bucket")
-          if [ -z "$$bucket_contents" ]; then
-            mc cp "$$placeholder" "local/$$bucket/.keep"
-          fi
+          # One ListObjectsV2 page. mc ls would walk every key already in the bucket.
+          listing=$$(curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" \
+            --user "$$MINIO_ROOT_USER:$$MINIO_ROOT_PASSWORD" \
+            "http://minio:9000/$$bucket?list-type=2&max-keys=100")
+          case "$$listing" in
+            *'<KeyCount>0</KeyCount>'*)
+              mc cp "$$placeholder" "local/$$bucket/.keep"
+              ;;
+            *'<KeyCount>'*)
+              ;;
+            *)
+              echo "minio bootstrap: listing for $$bucket has no KeyCount" >&2
+              exit 1
+              ;;
+          esac
         }
 
         bootstrap_bucket "$$MINIO_EDMS_BUCKET"
@@ -385,6 +400,8 @@ services:
       IMPORT_REALM: ${KEYCLOAK_REALM}
       IMPORT_CLIENT_ID: ${KEYCLOAK_CLIENT_ID}
       IMPORT_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      IMPORT_MCP_CLIENT_SECRET: ${MCP_CLIENT_SECRET}
+      IMPORT_SCAN_SERVICE_CLIENT_SECRET: ${SCAN_SERVICE_CLIENT_SECRET}
       IMPORT_SAML_IDP_ENABLED: ${KEYCLOAK_SAML_IDP_ENABLED}
       IMPORT_SAML_IDP_DISPLAY_NAME: ${KEYCLOAK_SAML_IDP_DISPLAY_NAME}
       IMPORT_SAML_IDP_ENTITY_ID: ${KEYCLOAK_SAML_IDP_ENTITY_ID}
@@ -496,8 +513,6 @@ services:
       REDIS_ENDPOINT: redis:6379
       # ID группы админов.
       ACCESS_ADMIN_GROUP_ID: ${ACCESS_ADMIN_GROUP_ID}
-    ports:
-      - "10082:10081"
     networks:
       - persist
       - apps
@@ -561,6 +576,7 @@ services:
       SPICEDB_ENDPOINT: spicedb:50051
       AUTH_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
       AUTH_JWKS_CACHE_TTL: 5m
+      EDMS_SERVICE_EXPECTED_ISSUER: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}
       SOURCE_API_ENABLED: "true"
       SOURCE_API_EXPECTED_ISSUER: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}
       SOURCE_API_EXPECTED_AUDIENCE: edms
@@ -569,8 +585,6 @@ services:
       RECENTLY_EDITED_VIEW_LIMIT: "30"
       WOPI_PORT: "8090"
       ACCESS_ADMIN_GROUP_ID: ${ACCESS_ADMIN_GROUP_ID}
-    ports:
-      - "10081:10081"
     networks:
       - persist
       - apps
@@ -592,7 +606,7 @@ services:
       MCP_JWKS_URL: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
       MCP_TOKEN_ENDPOINT: https://${FILEMASTER_DOMAIN}/keycloak/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
       MCP_CLIENT_ID: filemaster-mcp
-      MCP_CLIENT_SECRET: filemaster-mcp
+      MCP_CLIENT_SECRET: ${MCP_CLIENT_SECRET}
       MCP_AGENT_CLIENTS: fm-mcp-cli
       MCP_FM_AUDIENCE: edms
     networks:
@@ -643,8 +657,6 @@ services:
       SPICEDB_TOKEN: ${SPICEDB_TOKEN}
       SPICEDB_ENDPOINT: spicedb:50051
       OBSERVABILITY_PORT: "10081"
-    ports:
-      - "10084:10081"
     networks:
       - persist
       - apps
@@ -729,8 +741,6 @@ services:
         -----END PRIVATE KEY-----
       SPICEDB_TOKEN: ${SPICEDB_TOKEN}
       SPICEDB_ENDPOINT: spicedb:50051
-    ports:
-      - "10083:10081"
     networks:
       - persist
       - apps
@@ -829,8 +839,6 @@ services:
       MAX_FILE_SIZE_FOR_PREVIEW_GENERATION: "209715200"
       VM_AGENT_PUSH_METRICS_ENDPOINT: ""
       PREVIEWER_ENDPOINT: previewer-server:10080
-    ports:
-      - "12112:12112"
     labels:
       ofelia.enabled: "true"
       ofelia.job-exec.previewer-edms-job-periodic-stage.no-overlap: "true"
@@ -975,8 +983,6 @@ services:
       DB_ENDPOINT: postgres://${PDF_TEXT_STORAGE_DB_USER}:${PDF_TEXT_STORAGE_DB_PASSWORD}@postgresql:5432/${PDF_TEXT_STORAGE_DB_NAME}?sslmode=disable
       GOOSE_DBSTRING: postgres://${PDF_TEXT_STORAGE_DB_USER}:${PDF_TEXT_STORAGE_DB_PASSWORD}@postgresql:5432/${PDF_TEXT_STORAGE_DB_NAME}?sslmode=disable
       METRICS_PORT: "12112"
-    ports:
-      - "12113:12112"
     networks:
       - persist
       - apps
@@ -1064,7 +1070,7 @@ services:
       ELASTICSEARCH_URL: http://elasticsearch:9200
       ELASTICSEARCH_API_KEY_READER: ${ELASTICSEARCH_API_KEY_READER}
       ELASTICSEARCH_API_KEY_WRITER: ${ELASTICSEARCH_API_KEY_WRITER}
-      PREVIEWER_SERVER_ENDPOINT: http://previewer-server:10080
+      PREVIEWER_SERVER_ENDPOINT: previewer-server:10080
       PDF_TEXT_STORAGE_SERVER_ENDPOINT: pdf-text-storage-server:8085
       SSO_ENDPOINT: sso-server:10080
       CHAT_UI_ENDPOINT: http://chat-panel:8080
@@ -1073,8 +1079,6 @@ services:
         Ты ассистент по работе с файлом.
         File: {{name}}
         {{content}}
-    ports:
-      - "9002:9002"
     labels:
       ofelia.enabled: "true"
       ofelia.job-exec.searchp-edms-indexer-delta-stage.no-overlap: "true"
@@ -1122,11 +1126,36 @@ services:
       ELASTICSEARCH_URL: http://elasticsearch:9200
       ELASTICSEARCH_API_KEY_WRITER: ${ELASTICSEARCH_API_KEY_WRITER}
       RESOURCE_CONF: '{"disk_share":[],"file_api":[{"type":"edms","address":"edms-server:10080","root_path":"/"}]}'
-      PREVIEWER_SERVER_ENDPOINT: http://previewer-server:10080
+      PREVIEWER_SERVER_ENDPOINT: previewer-server:10080
       PDF_TEXT_STORAGE_SERVER_ENDPOINT: pdf-text-storage-server:8085
       RED_PANDA_ENDPOINTS: redpanda:9092
     volumes:
       - searchp_cache:/content_cache
+    networks:
+      - persist
+      - apps
+    restart: unless-stopped
+
+  scan-service:
+    image: ${DOCKER_IMAGE_REGISTRY}/scan-service:${SCAN_SERVICE_IMAGE_TAG}
+    logging: *default-logging
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      KAFKA_SEED_BROKERS: redpanda:9092
+      BROKER_TOPIC: ${REDPANDA_TOPIC}
+      BROKER_GROUP_ID: scan-service
+      EDMS_ENDPOINT: edms-server:10080
+      SSO_ENDPOINT: sso-server:10080
+      GRPC_CLIENT_TLS: ${GRPC_CLIENT_TLS}
+      SERVICE_ACCOUNT_ID: 9e0dc66a-e777-4053-8f7c-86dcb5b7669f
+      SCAN_SERVICE_CLIENT_ID: scan-service
+      SCAN_SERVICE_CLIENT_SECRET: ${SCAN_SERVICE_CLIENT_SECRET}
+      DB_ENDPOINT: postgres://${SCAN_SERVICE_DB_USER}:${SCAN_SERVICE_DB_PASSWORD}@postgresql:5432/${SCAN_SERVICE_DB_NAME}?sslmode=disable
+      SCAN_PROVIDER_URL: ${SCAN_PROVIDER_URL}
     networks:
       - persist
       - apps

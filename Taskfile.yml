@@ -68,6 +68,7 @@ tasks:
     cmds:
       - ./fm config render
       - docker compose config >/dev/null
+      - docker compose -f docker-compose.yml -f docker-compose.monitoring.yml config >/dev/null
 
   persistence-start:
     desc: Start the persistence layer
@@ -124,6 +125,58 @@ tasks:
       - config-render
     cmds:
       - docker compose up -d sso-server sso-front edms-server edms-front edms-notifications filemaster-mcp audit-log previewer-front previewer-server previewer-listener previewer-job-worker pdf-text-storage-server pdf-text-storage-worker pdf-text-storage-watcher searchp-server searchp-edms-listener search-panel chat-panel spicedb unoserver ofelia caddy
+      - task: scan-start
+      - task: monitoring-start
+
+  scan-start:
+    desc: Apply scan.enabled from client-config (non-empty SCAN_PROVIDER_URL)
+    dir: '{{.TASKFILE_DIR}}'
+    deps:
+      - config-render
+    cmds:
+      - |
+        set -eu
+        provider_url=
+        if [ -f .env ]; then
+          line=$(grep -E '^SCAN_PROVIDER_URL=' .env | head -n 1 || true)
+          value=${line#SCAN_PROVIDER_URL=}
+          value=${value#\"}
+          value=${value%\"}
+          provider_url=$value
+        fi
+        if [ -n "$provider_url" ]; then
+          docker compose up -d scan-service
+        else
+          docker compose rm -sf scan-service
+        fi
+
+  monitoring-start:
+    desc: Apply monitoring.enabled from client-config
+    dir: '{{.TASKFILE_DIR}}'
+    deps:
+      - config-render
+    cmds:
+      - |
+        set -eu
+        enabled=false
+        if [ -f .env ]; then
+          line=$(grep -E '^FILEMASTER_MONITORING_ENABLED=' .env | head -n 1 || true)
+          value=${line#FILEMASTER_MONITORING_ENABLED=}
+          value=${value#\"}
+          value=${value%\"}
+          if [ -n "$value" ]; then
+            enabled=$value
+          fi
+        fi
+        mon_services="postgres-exporter elasticsearch-exporter blackbox-exporter victoriametrics vmagent"
+        if [ "$enabled" = "true" ]; then
+          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d $mon_services caddy
+        else
+          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml rm -sf $mon_services
+          if [ -n "$(docker compose ps -q caddy)" ]; then
+            docker compose up -d --no-deps caddy
+          fi
+        fi
 
   searchp-full-index:
     desc: Run the full search index (waits unless DETACH=-d); aborts a previous run
@@ -174,7 +227,7 @@ tasks:
     desc: Stop the stack and remove named volumes
     dir: '{{.TASKFILE_DIR}}'
     cmds:
-      - docker compose down -v --remove-orphans
+      - docker compose -f docker-compose.yml -f docker-compose.monitoring.yml down -v --remove-orphans
 
   db-dump:
     desc: Dump all PostgreSQL databases and roles (OUT=path, default backups/pg-dumpall-TIMESTAMP.sql)

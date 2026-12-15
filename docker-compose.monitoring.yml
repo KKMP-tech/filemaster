@@ -1,0 +1,103 @@
+# Metrics stack. Attached only when client-config.yml has monitoring.enabled: true.
+# task app-start and task monitoring-start merge this file in that case.
+# Otherwise the exporters are removed and :9100 is not published.
+name: edms-single-node
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "1"
+
+services:
+  postgres-exporter:
+    image: ${DOCKER_IMAGE_REGISTRY}/postgres-exporter:${POSTGRES_EXPORTER_IMAGE_TAG}
+    logging: *default-logging
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    environment:
+      DATA_SOURCE_URI: postgresql:5432/postgres?sslmode=disable
+      DATA_SOURCE_USER: postgres
+      DATA_SOURCE_PASS: ${POSTGRES_ADMIN_PASSWORD}
+    command:
+      - --auto-discover-databases
+      - --web.listen-address=:9187
+    networks:
+      - persist
+    restart: unless-stopped
+
+  elasticsearch-exporter:
+    image: ${DOCKER_IMAGE_REGISTRY}/elasticsearch-exporter:${ELASTICSEARCH_EXPORTER_IMAGE_TAG}
+    logging: *default-logging
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    command:
+      - --es.uri=http://elasticsearch:9200
+      - --es.indices
+    networks:
+      - persist
+    restart: unless-stopped
+
+  blackbox-exporter:
+    image: ${DOCKER_IMAGE_REGISTRY}/blackbox-exporter:${BLACKBOX_EXPORTER_IMAGE_TAG}
+    logging: *default-logging
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+      - --web.listen-address=:9115
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    networks:
+      - persist
+      - apps
+    restart: unless-stopped
+
+  victoriametrics:
+    image: ${DOCKER_IMAGE_REGISTRY}/victoria-metrics:${VICTORIA_METRICS_IMAGE_TAG}
+    logging: *default-logging
+    command:
+      - -storageDataPath=/var/lib/victoria-metrics
+      - -retentionPeriod=7d
+    volumes:
+      - victoriametrics_data:/var/lib/victoria-metrics
+    mem_limit: 384m
+    networks:
+      - apps
+    restart: unless-stopped
+
+  vmagent:
+    image: ${DOCKER_IMAGE_REGISTRY}/vmagent:${VMAGENT_IMAGE_TAG}
+    logging: *default-logging
+    depends_on:
+      victoriametrics:
+        condition: service_started
+      postgres-exporter:
+        condition: service_started
+      elasticsearch-exporter:
+        condition: service_started
+      blackbox-exporter:
+        condition: service_started
+    command:
+      - -promscrape.config=/etc/vmagent/scrape.yml
+      - -remoteWrite.url=http://victoriametrics:8428/api/v1/write
+      - -remoteWrite.tmpDataPath=/var/lib/vmagent
+    volumes:
+      - ./vmagent/scrape.yml:/etc/vmagent/scrape.yml:ro
+      - vmagent_data:/var/lib/vmagent
+    mem_limit: 256m
+    networks:
+      - persist
+      - apps
+    restart: unless-stopped
+
+  caddy:
+    depends_on:
+      victoriametrics:
+        condition: service_started
+    ports:
+      - "9100:9100"
+
+volumes:
+  victoriametrics_data:
+  vmagent_data:

@@ -98,7 +98,11 @@ cp -n client-config.example.yml client-config.yml
 - `ldap.users_dn` — ветка каталога с пользователями;
 - `ldap.bind_dn` и `ldap.bind_password` — учетные данные подключения только для
   чтения каталога;
-- `ldap.group_mapping_dn` — ветка каталога с группами.
+- `ldap.group_mapping_dn` — ветка каталога с группами;
+- `scan.enabled` — `false` (или секция отсутствует), пока Scan Service не
+  нужен, или `true` после указания клиентского API;
+- `scan.provider_url` — HTTP(S) URL клиентского API антивирусной проверки
+  ревизий; обязателен при `scan.enabled: true`.
 
 Секции `adfs` и `ldap` обязательны, даже когда обе интеграции выключены.
 Допустимы только три режима: только LDAP, только AD FS или ни одной внешней
@@ -122,6 +126,11 @@ cp -n client-config.example.yml client-config.yml
 `client-config.yml` и удалите перенесённые параметры и `DISABLE_MAIL` из
 прежнего файла.
 
+Сбор метрик по умолчанию выключен. Секцию `monitoring` можно не указывать.
+`monitoring.enabled: true` включает сборщики и публикует `:9100/federate`;
+`false` останавливает сбор и снимает публикацию порта. Применение — в разделе
+[Мониторинг](#мониторинг).
+
 > [!CAUTION]
 > `client-config.yml` и сгенерированный `.env` могут содержать пароли LDAP и SMTP.
 > Ограничьте доступ к этим файлам и не выводите их содержимое в логи.
@@ -143,7 +152,7 @@ cp -n client-config.example.yml client-config.yml
 
 | Файл или каталог | Владелец | При обновлении поставки |
 | --- | --- | --- |
-| `.env.release`, `docker-compose.yml`, `Taskfile.yml`, `.fm-release.yml`, `keycloak/*.json`, `caddy/Caddyfile` | поставка | заменяется файлами новой поставки |
+| `.env.release`, `docker-compose.yml`, `docker-compose.monitoring.yml`, `Taskfile.yml`, `.fm-release.yml`, `keycloak/*.json`, `caddy/Caddyfile` | поставка | заменяется файлами новой поставки |
 | `.env.secrets` | генерируется | сохраняется |
 | `.env` | генерируется | пересобирается при рендере |
 | `fm` | артефакт поставки | устанавливается через `task fm-install` |
@@ -743,34 +752,125 @@ claude mcp add --transport http --scope user \
 
 ## Мониторинг
 
-Сервисы развертывания предоставляют метрики в формате Prometheus. Для сбора
-метрик используйте следующие порты и пути:
+Сбор метрик выключен, пока в `client-config.yml` не задано
+`monitoring.enabled: true`. Без секции `monitoring` или при `enabled: false`
+сборщики не запускаются и порт `9100` не публикуется.
 
-| Сервис | Порт на сервере | Путь |
-| :--- | ---: | :--- |
-| `edms-server` | 10081 | `/metrics` |
-| `sso-server` | 10082 | `/metrics` |
-| `audit-log` | 10083 | `/metrics` |
-| `edms-notifications` | 10084 | `/metrics` |
-| `previewer-server` | 12112 | `/metrics` |
-| `pdf-text-storage-server` | 12113 | `/metrics` |
-| `searchp-server` | 9002 | `/metrics` |
+```yaml
+monitoring:
+  enabled: false
+```
 
-Пример конфигурации Prometheus:
+Чтобы включить сбор, установите `enabled: true`. Чтобы выключить — верните
+`false`. Затем примените настройку:
+
+```sh
+task config-render
+task monitoring-start
+```
+
+`task app-start` и `task bootstrap` применяют тот же флаг. При `true` к стеку
+добавляется `docker-compose.monitoring.yml`: сборщики PostgreSQL и
+Elasticsearch, blackbox, VictoriaMetrics и vmagent, у Caddy публикуется
+порт `9100`. При `false` эти контейнеры удаляются, порт снимается, история
+VictoriaMetrics остаётся.
+
+На хосте один адрес метрик: `http://<server-ip>:9100/federate`.
+Аутентификации нет. Внутри поставки vmagent раз в 20 секунд забирает метрики
+сервисов, PostgreSQL и Elasticsearch и оставляет только ряды из списка ниже.
+Ряды рантайма Go и счётчики gRPC до этого адреса не доходят. История хранится
+7 дней и для восстановления Filemaster не нужна.
+
+Диск сервера смотрите своим мониторингом хоста: их метрик в этой поставке нет.
 
 ```yaml
 scrape_configs:
-  - job_name: edms-services
+  - job_name: filemaster
+    scrape_interval: 20s
+    metrics_path: /federate
+    params:
+      match[]:
+        - '{__name__=~".+"}'
     static_configs:
       - targets:
-          - '<server-ip>:10081' # edms-server
-          - '<server-ip>:10082' # sso-server
-          - '<server-ip>:10083' # audit-log
-          - '<server-ip>:10084' # edms-notifications
-          - '<server-ip>:12112' # previewer-server
-          - '<server-ip>:12113' # pdf-text-storage-server
-          - '<server-ip>:9002'  # searchp-server
+          - '<server-ip>:9100'
 ```
+
+### Доступность сервисов
+
+`up` — цель ответила на сбор. `0` дольше 5 минут значит, что процесс не отдает
+метрики. Метка `job`:
+
+| `job` | Что это |
+| :--- | :--- |
+| `edms-server` | сервер Filemaster |
+| `sso-server` | вход и пользователи |
+| `audit-log` | журнал действий |
+| `edms-notifications` | почтовые уведомления |
+| `previewer-server` | предпросмотр |
+| `pdf-text-storage-server` | распознавание текста |
+| `searchp-server` | поиск |
+| `postgres` | сборщик метрик PostgreSQL |
+| `elasticsearch` | сборщик метрик Elasticsearch |
+
+### Проверки health
+
+Health-адрес сервиса возвращает JSON и код `200` или `503`. В поставке его
+опрашивает blackbox, и клиент видит уже метрику `probe_success`: `1` — ответ
+`200`, `0` — нет. Метка `instance` — проверяемый адрес.
+
+| `instance` | Что должно быть живо |
+| :--- | :--- |
+| `http://edms-server:10081/healthz/live` | база, S3, SSO, SpiceDB, audit log, previewer, брокер |
+| `http://sso-server:10081/healthz/live` | Keycloak и Redis |
+| `http://audit-log:10081/healthz/live` | база audit log |
+| `http://edms-notifications:10081/healthz/live` | процесс уведомлений |
+| `http://searchp-server:9002/_health` | поиск и чтение Elasticsearch |
+
+Тот же опрос `edms-server` обновляет `edms_dependency_health`: `1` зависимость
+доступна, `0` нет. Метка `dependency`:
+
+- без них пользователи не работают: `db`, `s3`, `sso`, `spicedb`;
+- часть функций недоступна: `audit_log`, `previewer`, `broker`.
+
+`probe_success == 0` говорит, что хотя бы одна проверка не прошла. Какая
+именно — в `edms_dependency_health`. Сигнал для алерта: `0` на критичной
+зависимости всю последнюю минуту.
+
+### PostgreSQL
+
+Метка `datname` — база. Число строк — оценка по таблице, не точный `COUNT(*)`;
+метки `schemaname` и `relname`.
+
+- `pg_database_size_bytes` — размер базы.
+- `pg_stat_user_tables_n_live_tup` — оценка числа живых строк.
+- `pg_stat_database_numbackends` — открытые соединения.
+- `pg_stat_database_tup_fetched` — строки, отданные клиентам.
+- `pg_stat_database_blks_read` — чтения блоков с диска.
+
+### Elasticsearch
+
+- `elasticsearch_cluster_health_status` — состояние кластера. Ряд с меткой
+  `color="green"` равен `1`, когда кластер зелёный; то же для `yellow` и
+  `red`.
+- `elasticsearch_cluster_health_number_of_nodes` — число узлов.
+- `elasticsearch_cluster_health_active_shards` и
+  `elasticsearch_cluster_health_unassigned_shards` — шарды.
+- `elasticsearch_indices_store_size_bytes_total` — размер индекса, метка
+  `index`. `elasticsearch_indices_docs_primary` — число документов в нём.
+
+### Очередь распознавания текста
+
+Метка `source` — пул задач.
+
+- `pdf_text_storage_jobs_pending` — задачи, которые ещё не взяты в работу.
+- `pdf_text_storage_jobs_running` — задачи с живой арендой воркера.
+- `pdf_text_storage_job_acquire_total` — выдачи. Метка `outcome`: `claimed` —
+  новая задача, `recovered` — повтор после обрыва воркера.
+
+Очередь стоит, если `pdf_text_storage_jobs_pending > 0`, а за 10 минут нет
+роста `claimed` и `recovered`, и так держится 15 минут. Краткий перезапуск
+воркера сам по себе не сбой: смотрите, движется ли очередь.
 
 ## Резервное копирование
 

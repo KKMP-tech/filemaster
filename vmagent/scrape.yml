@@ -1,0 +1,80 @@
+global:
+  scrape_interval: 20s
+
+scrape_configs:
+  - job_name: edms-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["edms-server:10081"]
+    metric_relabel_configs: &keep
+      - source_labels: [__name__]
+        regex: up|probe_success|edms_dependency_health|edms_active_objects|pdf_text_storage_jobs_pending|pdf_text_storage_jobs_running|pdf_text_storage_job_acquire_total|elasticsearch_cluster_health_status|elasticsearch_cluster_health_number_of_nodes|elasticsearch_cluster_health_active_shards|elasticsearch_cluster_health_unassigned_shards|elasticsearch_indices_docs_primary|elasticsearch_indices_store_size_bytes_primary|elasticsearch_indices_store_size_bytes_total|pg_database_size_bytes|pg_stat_database_numbackends|pg_stat_database_tup_fetched|pg_stat_database_blks_read|pg_stat_user_tables_n_live_tup
+        action: keep
+
+  - job_name: sso-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["sso-server:10081"]
+    metric_relabel_configs: *keep
+
+  - job_name: audit-log
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["audit-log:10081"]
+    metric_relabel_configs: *keep
+
+  - job_name: edms-notifications
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["edms-notifications:10081"]
+    metric_relabel_configs: *keep
+
+  - job_name: previewer-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["previewer-server:12112"]
+    metric_relabel_configs: *keep
+
+  - job_name: pdf-text-storage-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["pdf-text-storage-server:12112"]
+    metric_relabel_configs: *keep
+
+  - job_name: searchp-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["searchp-server:9002"]
+    metric_relabel_configs: *keep
+
+  - job_name: postgres
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+    metric_relabel_configs: *keep
+
+  - job_name: elasticsearch
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["elasticsearch-exporter:9114"]
+    metric_relabel_configs: *keep
+
+  - job_name: health
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://edms-server:10081/healthz/live
+          - http://sso-server:10081/healthz/live
+          - http://audit-log:10081/healthz/live
+          - http://edms-notifications:10081/healthz/live
+          - http://searchp-server:9002/_health
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+    metric_relabel_configs: *keep

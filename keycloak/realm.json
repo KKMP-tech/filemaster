@@ -139,6 +139,26 @@
       }
     ]
   },
+  "clientScopes": [
+    {
+      "name": "edms.revision:read",
+      "description": "Read revision bytes for malware scanning",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "edms.revision_scan_status:write",
+      "description": "Report the scan status of a revision",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    }
+  ],
   "clients": [
     {
       "clientId": "$(IMPORT_CLIENT_ID)",
@@ -230,7 +250,7 @@
       "description": "Сервер MCP, меняет токен пользователя на аудиторию edms",
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "filemaster-mcp",
+      "secret": "$(IMPORT_MCP_CLIENT_SECRET)",
       "serviceAccountsEnabled": false,
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": false,
@@ -293,6 +313,39 @@
       "optionalClientScopes": [
         "offline_access"
       ]
+    },
+    {
+      "id": "9e0dc66a-e777-4053-8f7c-86dcb5b7669f",
+      "clientId": "scan-service",
+      "name": "Scan Service",
+      "description": "Сервис антивирусной проверки ревизий",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "$(IMPORT_SCAN_SERVICE_CLIENT_SECRET)",
+      "serviceAccountsEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "frontchannelLogout": true,
+      "defaultClientScopes": [
+        "edms.revision:read",
+        "edms.revision_scan_status:write"
+      ],
+      "protocolMappers": [
+        {
+          "name": "edms-service-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "edms-service",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ],
+      "attributes": {
+        "realm_client": "false"
+      }
     }
   ],
   "components": {
