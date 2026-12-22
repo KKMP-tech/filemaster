@@ -1,5 +1,5 @@
 fm:
-  required_version: 77737edca
+  required_version: cf34fcbfa
   config_schema: 2
   artifact:
-    ref: filemaster/fm:77737edca
+    ref: filemaster/fm:cf34fcbfa

@@ -618,6 +618,7 @@ services:
     logging: *default-logging
     environment:
       VITE_EDMS_SERVER_ENDPOINT: http://edms-server:8080
+      FEATURE_FLAGS: ${EDMS_FEATURE_FLAGS}
     networks:
       - apps
     restart: unless-stopped

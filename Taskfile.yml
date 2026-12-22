@@ -129,7 +129,7 @@ tasks:
       - task: monitoring-start
 
   scan-start:
-    desc: Apply scan.enabled from client-config (non-empty SCAN_PROVIDER_URL)
+    desc: Apply scan.enabled to scan-service and the front catalog
     dir: '{{.TASKFILE_DIR}}'
     deps:
       - config-render
@@ -144,6 +144,7 @@ tasks:
           value=${value%\"}
           provider_url=$value
         fi
+        docker compose up -d --no-deps --force-recreate edms-front
         if [ -n "$provider_url" ]; then
           docker compose up -d scan-service
         else
@@ -170,7 +171,12 @@ tasks:
         fi
         mon_services="postgres-exporter elasticsearch-exporter blackbox-exporter victoriametrics vmagent"
         if [ "$enabled" = "true" ]; then
-          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d $mon_services caddy
+          # An explicit -f list turns off automatic loading of the override file.
+          override=
+          if [ -f docker-compose.override.yml ]; then
+            override="-f docker-compose.override.yml"
+          fi
+          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml $override up -d $mon_services caddy
         else
           docker compose -f docker-compose.yml -f docker-compose.monitoring.yml rm -sf $mon_services
           if [ -n "$(docker compose ps -q caddy)" ]; then

@@ -29,12 +29,6 @@ import /etc/caddy/overrides/global/*.caddy
   }
 }
 
-(unleashApi) {
-  handle_path /unleash/* {
-    respond 404
-  }
-}
-
 # Public ingress: never forward client-supplied trusted service account id (mesh/internal gRPC only).
 (stripPublicTrustedServiceAccountHeaders) {
   request_header -X-Trusted-Service-Account-Id
@@ -48,7 +42,6 @@ https://{$FILEMASTER_DOMAIN} {
   import microfrontChatPanelWeb
   import microfrontSsoWeb
   import microfrontPreviewerWeb
-  import unleashApi
   import stripPublicTrustedServiceAccountHeaders
 
   handle /keycloak {
